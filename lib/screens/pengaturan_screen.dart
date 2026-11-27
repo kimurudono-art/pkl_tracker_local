@@ -8,12 +8,14 @@ class PengaturanScreen extends StatefulWidget {
   final bool temaGelap;
   final ValueChanged<bool> onUbahTema;
   final VoidCallback onDataBerubah;
+  final VoidCallback onLogout;
 
   const PengaturanScreen({
     super.key,
     required this.temaGelap,
     required this.onUbahTema,
     required this.onDataBerubah,
+    required this.onLogout,
   });
 
   @override
@@ -25,10 +27,13 @@ class _PengaturanScreenState extends State<PengaturanScreen> {
 
   final _nama = TextEditingController();
   final _nis = TextEditingController();
-  final _kelas = TextEditingController();
   final _tempat = TextEditingController();
   final _pembimbingInd = TextEditingController();
   final _pembimbingSek = TextEditingController();
+
+  static const _daftarKelas = ['XI RPL 1', 'XI RPL 2'];
+  String? _kelasTerpilih;
+  String? _userAktif;
 
   DateTime _mulai = DateTime.now();
   DateTime _selesai = DateTime.now().add(const Duration(days: 90));
@@ -41,26 +46,29 @@ class _PengaturanScreenState extends State<PengaturanScreen> {
   }
 
   Future<void> _muatProfil() async {
+    final user = await PrefsHelper.instance.getUserAktif();
     final p = await PrefsHelper.instance.getProfil();
     if (!mounted) return;
     if (p != null) {
       _nama.text = p.nama;
       _nis.text = p.nis;
-      _kelas.text = p.kelas;
+      _kelasTerpilih = _daftarKelas.contains(p.kelas) ? p.kelas : null;
       _tempat.text = p.tempatPkl;
       _pembimbingInd.text = p.pembimbingIndustri;
       _pembimbingSek.text = p.pembimbingSekolah;
       _mulai = p.tanggalMulai;
       _selesai = p.tanggalSelesai;
     }
-    setState(() => _loading = false);
+    setState(() {
+      _userAktif = user;
+      _loading = false;
+    });
   }
 
   @override
   void dispose() {
     _nama.dispose();
     _nis.dispose();
-    _kelas.dispose();
     _tempat.dispose();
     _pembimbingInd.dispose();
     _pembimbingSek.dispose();
@@ -103,7 +111,7 @@ class _PengaturanScreenState extends State<PengaturanScreen> {
     final profil = ProfilPkl(
       nama: _nama.text.trim(),
       nis: _nis.text.trim(),
-      kelas: _kelas.text.trim(),
+      kelas: _kelasTerpilih!,
       tempatPkl: _tempat.text.trim(),
       pembimbingIndustri: _pembimbingInd.text.trim(),
       pembimbingSekolah: _pembimbingSek.text.trim(),
@@ -117,6 +125,31 @@ class _PengaturanScreenState extends State<PengaturanScreen> {
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(content: Text('Profil PKL berhasil disimpan')),
     );
+  }
+
+  Future<void> _konfirmasiLogout() async {
+    final ya = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Keluar Akun?'),
+        content: const Text(
+          'Data profil, presensi, dan logbook tetap tersimpan. Kamu perlu login kembali untuk mengakses aplikasi.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Keluar'),
+          ),
+        ],
+      ),
+    );
+    if (ya != true) return;
+    await PrefsHelper.instance.logoutAkun();
+    widget.onLogout();
   }
 
   Future<void> _konfirmasiHapusSemua() async {
@@ -150,7 +183,7 @@ class _PengaturanScreenState extends State<PengaturanScreen> {
 
     _nama.clear();
     _nis.clear();
-    _kelas.clear();
+    _kelasTerpilih = null;
     _tempat.clear();
     _pembimbingInd.clear();
     _pembimbingSek.clear();
@@ -175,6 +208,19 @@ class _PengaturanScreenState extends State<PengaturanScreen> {
           : ListView(
               padding: const EdgeInsets.all(16),
               children: [
+                if (_userAktif != null)
+                  Card(
+                    child: ListTile(
+                      leading: const Icon(Icons.account_circle_outlined),
+                      title: Text('Akun Aktif: $_userAktif'),
+                      trailing: TextButton.icon(
+                        onPressed: _konfirmasiLogout,
+                        icon: const Icon(Icons.logout, size: 18),
+                        label: const Text('Keluar'),
+                      ),
+                    ),
+                  ),
+                const SizedBox(height: 8),
                 Card(
                   child: SwitchListTile(
                     title: const Text('Tema Gelap (Dark Mode)'),
@@ -210,6 +256,7 @@ class _PengaturanScreenState extends State<PengaturanScreen> {
                           Expanded(
                             child: TextFormField(
                               controller: _nis,
+                              keyboardType: TextInputType.number,
                               decoration: const InputDecoration(
                                 labelText: 'NIS',
                                 border: OutlineInputBorder(),
@@ -219,13 +266,25 @@ class _PengaturanScreenState extends State<PengaturanScreen> {
                           ),
                           const SizedBox(width: 10),
                           Expanded(
-                            child: TextFormField(
-                              controller: _kelas,
+                            child: DropdownButtonFormField<String>(
+                              initialValue: _kelasTerpilih,
                               decoration: const InputDecoration(
                                 labelText: 'Kelas',
                                 border: OutlineInputBorder(),
                               ),
-                              validator: (v) => _wajib(v, 'Kelas'),
+                              items: _daftarKelas
+                                  .map(
+                                    (k) => DropdownMenuItem(
+                                      value: k,
+                                      child: Text(k),
+                                    ),
+                                  )
+                                  .toList(),
+                              onChanged: (v) =>
+                                  setState(() => _kelasTerpilih = v),
+                              validator: (v) => (v == null || v.isEmpty)
+                                  ? 'Kelas wajib dipilih'
+                                  : null,
                             ),
                           ),
                         ],
@@ -264,7 +323,8 @@ class _PengaturanScreenState extends State<PengaturanScreen> {
                             child: OutlinedButton.icon(
                               onPressed: () => _pilihTanggal(true),
                               icon: const Icon(Icons.event_available),
-                              label: Text('Mulai:\n${formatTanggalIndo(_mulai)}'),
+                              label:
+                                  Text('Mulai:\n${formatTanggalIndo(_mulai)}'),
                             ),
                           ),
                           const SizedBox(width: 10),
@@ -272,8 +332,9 @@ class _PengaturanScreenState extends State<PengaturanScreen> {
                             child: OutlinedButton.icon(
                               onPressed: () => _pilihTanggal(false),
                               icon: const Icon(Icons.event_busy),
-                              label:
-                                  Text('Selesai:\n${formatTanggalIndo(_selesai)}'),
+                              label: Text(
+                                'Selesai:\n${formatTanggalIndo(_selesai)}',
+                              ),
                             ),
                           ),
                         ],
